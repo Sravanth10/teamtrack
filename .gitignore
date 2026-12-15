@@ -9,6 +9,9 @@ node_modules/
 # Production
 /dist
 
+# Netlify local project state
+.netlify/
+
 # Misc
 .DS_Store
 *.pem
