@@ -15,6 +15,9 @@
   --color-white: 255 255 255;
   --color-brand-glow: rgba(82, 117, 255, 0.35);
   --color-glass-border: rgba(255, 255, 255, 0.08);
+  --color-review-bg: 76 5 25;
+  --color-review-bg-opacity: 0.2;
+  --color-review-text: 253 164 175;
 }
 
 .light {
@@ -30,6 +33,9 @@
   --color-white: 15 23 42;          /* #0f172a */
   --color-brand-glow: rgba(82, 117, 255, 0.15);
   --color-glass-border: rgba(0, 0, 0, 0.08);
+  --color-review-bg: 255 241 242;
+  --color-review-bg-opacity: 1;
+  --color-review-text: 159 18 57;
 }
 
 .light ::-webkit-calendar-picker-indicator {

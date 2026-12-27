@@ -1,6 +1,6 @@
 // The fixed set of team categories. 'general' is kept as the internal value
-// (auto-add-to-general, engaged/non-engaged classification, and sticky notes
-// gating all key off this exact string) — only its displayed label changes.
+// (auto-add-to-general and engaged/non-engaged classification key off this
+// exact string) — only its displayed label changes.
 export const TEAM_CATEGORIES = [
   { value: 'general', label: 'General (Internal)' },
   { value: 'paid', label: 'Paid' },
@@ -24,10 +24,13 @@ export const getTeamCategoryLabel = (category) => {
   return normalized.charAt(0).toUpperCase() + normalized.slice(1)
 }
 
+// Preserve existing task values while distinguishing Board tasks from engagement assignments.
+export const getTaskTypeLabel = type => type === 'assignment' ? 'Time bound tasks' : type === 'exploration/other' ? 'Exploration/Other' : String(type || '').replace('_', '/')
+
 /**
  * Local calendar-day key (not UTC) — matches the day the user actually
- * experienced, used for grouping tasks/notes by day (activity calendars,
- * missed-progress alerts) regardless of timezone offset.
+ * experienced, used for grouping tasks/notes by day in activity calendars
+ * regardless of timezone offset.
  * @param {Date} date
  * @returns {string} YYYY-MM-DD
  */

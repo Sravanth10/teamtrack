@@ -7,7 +7,7 @@ import { Loader } from 'lucide-react'
 // Inspects the user's session, role, approval status, and TOTP status, and
 // routes them to the appropriate dashboard/fallback view.
 export const RootRedirector = () => {
-  const { user, profile, loading, logout } = useAuth()
+  const { user, profile, loading, logout, passwordChangeRequired } = useAuth()
   const [redirectPath, setRedirectPath] = useState(null)
   const [checkingMembership, setCheckingMembership] = useState(false)
 
@@ -16,6 +16,11 @@ export const RootRedirector = () => {
 
     if (!user) {
       setRedirectPath('/login')
+      return
+    }
+
+    if (passwordChangeRequired) {
+      setRedirectPath('/first-login')
       return
     }
 
@@ -70,7 +75,7 @@ export const RootRedirector = () => {
         setRedirectPath('/login')
       })
     }
-  }, [user, profile, loading, logout])
+  }, [user, profile, loading, logout, passwordChangeRequired])
 
   if (loading || checkingMembership) {
     return (
@@ -79,6 +84,8 @@ export const RootRedirector = () => {
       </div>
     )
   }
+
+  if (!loading && user && passwordChangeRequired) return <Navigate to="/first-login" replace />
 
   if (redirectPath) {
     return <Navigate to={redirectPath} replace />

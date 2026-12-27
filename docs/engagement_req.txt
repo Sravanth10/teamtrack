@@ -1,0 +1,105 @@
+
+if we go into assignments we can see a list of options or tabs like
+
+Summary
+
+Appreciations
+
+Solution / AI interventions
+
+Features & tasks
+
+Technical details
+
+Agent details
+
+Timeline & RAG
+
+Progress log
+
+ Features & Tasks -->our only point of focus
+
+it has a list of tasks, features cards
+add button
+task/feature card has the fields - task/feature name, creation date, target date, assigned to, edit option and updates option
+
+on clicking add-
+fields- type,task/feature id, details, created & target date, assigned to, status, implementation priority, severity, dependent features, tech details-skill used, additional info
+
+drop downs:
+
+**Type**
+- Feature
+- Task
+- Sub-Task
+
+**Assigned to**
+- A list of lab members names, plus an "Unassigned" option (the default)
+
+**Status**
+- New
+- In-Progress
+- On-Hold
+- Completed
+- In-Testing
+- Rejected
+- Closed
+
+**Implementation Priority**
+- Select... (placeholder)
+- P1
+- P2
+- P3
+- P4
+
+**Severity**
+- Select... (placeholder)
+- Simple
+- Medium
+- Complex
+
+**Tech details: skills used**
+
+There are two linked fields. First you pick a skill category, then a list beside it shows the values for that category.
+
+Skill category dropdown:
+- Skill category... (placeholder)
+- AI Platform & Runtime
+- Backend
+- Data & Databases
+- Frontend
+
+Values for each category (some screenshots show the top of a scrolling list and others the bottom, so I've joined them into full lists):
+
+1. **AI Platform & Runtime**
+   - Agent Runtime
+   - Cloud Run
+   - Gemini Enterprise Agent Platform
+
+2. **Backend**
+   - Drools
+   - FastAPI
+   - Flask
+   - Google Cloud functions
+   - Microservices
+   - Python
+   - Rest API
+
+3. **Data & Databases**
+   - BigQuery
+   - cloudSQL
+   - CosmosDB
+   - Fire Store
+   - Neo4j
+   - NoSQL
+   - PosGresSQL
+   - SQL Lite
+
+4. **Frontend**
+   - CSS
+   - HTML
+   - React
+   - React Native
+   - React.js
+   - Streamlit
+   - Tailwind

@@ -32,10 +32,10 @@ export const InstructionsPopup = () => {
       bg: 'bg-sky-500/10 border-sky-500/20',
       num: '01',
       numColor: 'text-sky-500/25',
-      title: 'General Workspace',
+      title: 'Common Workspace',
       body: (
         <>
-          All approved members are part of the <span className="font-bold text-sky-300">General</span> team space.
+          All approved members are part of the <span className="font-bold text-sky-300">Common</span> team space.
           Any tasks not specific to a team must be logged here.
         </>
       ),
@@ -64,7 +64,7 @@ export const InstructionsPopup = () => {
       body: (
         <>
           Use <span className="font-bold text-emerald-300">Exploration/Other</span> for research & learning.
-          Use <span className="font-bold text-emerald-300">Assignment</span> for work-value tasks —{' '}
+          Use <span className="font-bold text-emerald-300">Time bound tasks</span> for work-value tasks —{' '}
           <span className="underline decoration-emerald-400/60">deadline is mandatory</span>.
         </>
       ),

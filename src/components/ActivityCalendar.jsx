@@ -14,7 +14,7 @@ export const ActivityCalendar = ({ isOpen, onClose }) => {
     return d
   })
   const [activityDays, setActivityDays] = useState(new Set())
-  const [leaveDays, setLeaveDays] = useState(new Set())
+  const [leaveDays, setLeaveDays] = useState(new Map())
   const [loading, setLoading] = useState(false)
 
   const year = viewDate.getFullYear()
@@ -30,7 +30,7 @@ export const ActivityCalendar = ({ isOpen, onClose }) => {
       const [{ data: tasksData, error: tasksErr }, { data: notesData, error: notesErr }] = await Promise.all([
         supabase
           .from('tasks')
-          .select('title, created_at')
+          .select('title, created_at, absence_day_fraction')
           .eq('created_by', profile.id)
           .gte('created_at', monthStart.toISOString())
           .lte('created_at', monthEnd.toISOString()),
@@ -46,12 +46,12 @@ export const ActivityCalendar = ({ isOpen, onClose }) => {
       if (notesErr) throw notesErr
 
       const nextActivity = new Set()
-      const nextLeave = new Set()
+      const nextLeave = new Map()
 
       ;(tasksData || []).forEach((t) => {
         const dateKey = toDateKey(new Date(t.created_at))
         if (t.title === 'Leave') {
-          nextLeave.add(dateKey)
+          nextLeave.set(dateKey, Math.min(1, (nextLeave.get(dateKey) || 0) + Number(t.absence_day_fraction ?? 1)))
         } else {
           nextActivity.add(dateKey)
         }
@@ -94,13 +94,13 @@ export const ActivityCalendar = ({ isOpen, onClose }) => {
     date.setHours(0, 0, 0, 0)
 
     if (date > today) return 'future'
+    const dateKey = toDateKey(date)
+    if (leaveDays.has(dateKey)) return 'leave'
     if (joinDate && date < joinDate) return 'unregistered'
 
     const dayOfWeek = date.getDay()
     if (dayOfWeek === 0 || dayOfWeek === 6) return 'weekend'
 
-    const dateKey = toDateKey(date)
-    if (leaveDays.has(dateKey)) return 'leave'
     if (activityDays.has(dateKey)) return 'active'
     return 'missed'
   }
@@ -121,7 +121,7 @@ export const ActivityCalendar = ({ isOpen, onClose }) => {
     const status = getDayStatus(day)
     if (status === 'active') activeCount++
     else if (status === 'missed') missedCount++
-    else if (status === 'leave') leaveCount++
+    else if (status === 'leave') leaveCount += leaveDays.get(toDateKey(new Date(year, month, day))) || 0
   }
 
   return (

@@ -5,7 +5,7 @@ import { Loader } from 'lucide-react'
 
 // User must be logged in, approved, verified, AND have role = admin or supervisor
 export const AdminRoute = ({ children }) => {
-  const { user, profile, loading } = useAuth()
+  const { user, profile, loading, passwordChangeRequired } = useAuth()
 
   if (loading) {
     return (
@@ -18,6 +18,8 @@ export const AdminRoute = ({ children }) => {
   if (!user) {
     return <Navigate to="/login" replace />
   }
+
+  if (passwordChangeRequired) return <Navigate to="/first-login" replace />
 
   if (profile) {
     if (profile.approved_status === 'pending') {

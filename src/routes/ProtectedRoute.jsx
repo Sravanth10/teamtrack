@@ -6,7 +6,7 @@ import { Loader } from 'lucide-react'
 // User must be logged in, approved, and TOTP-verified (if enrolled). Used for
 // both Admin and Member routes — no role restriction beyond that.
 export const ProtectedRoute = ({ children }) => {
-  const { user, profile, loading } = useAuth()
+  const { user, profile, loading, passwordChangeRequired } = useAuth()
 
   if (loading) {
     return (
@@ -19,6 +19,8 @@ export const ProtectedRoute = ({ children }) => {
   if (!user) {
     return <Navigate to="/login" replace />
   }
+
+  if (passwordChangeRequired) return <Navigate to="/first-login" replace />
 
   if (profile) {
     if (profile.approved_status === 'pending') {

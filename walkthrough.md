@@ -117,10 +117,7 @@ All requested modifications have been implemented and successfully verified. Bel
     - Extended the task modification rules so standard members can **only edit, delete, or transition status** for tasks they personally created.
     - Blocked members from adding progress notes to tasks created by other members (shows read-only lock banner).
 
-### 11. Milestone Details Header & Task Creator Name on Cards
-- Modified [AdminDashboard.jsx](file:///c:/Users/SRAVANTHMIRTIPATI/Desktop/teamtrack/src/pages/AdminDashboard.jsx):
-  - Updated the milestone query to fetch nested `teams(name)` and `users(name, email)`.
-  - Added a Developer Name header row with `pr-10` padding at the top of each Milestone card in the admin view.
+### 11. Task Creator Name on Cards
 - Modified [TaskCard.jsx](file:///c:/Users/SRAVANTHMIRTIPATI/Desktop/teamtrack/src/components/TaskCard.jsx):
   - Updated the "Created on..." metadata section at the bottom of the card to render as: "Created by **[Creator Name]** on [Date]". This exposes the task creator's identity directly on the task board cards before opening them.
 

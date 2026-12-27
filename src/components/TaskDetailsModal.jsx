@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { useAuth } from '../hooks/useAuth'
-import { X, Trash2, Edit2, Check, MessageSquare, Clock, Plus, Calendar, Star } from 'lucide-react'
+import { X, Trash2, Edit2, Check, MessageSquare, Clock, Plus, Calendar } from 'lucide-react'
+import { getTaskTypeLabel } from '../lib/utils'
 
 export const TaskDetailsModal = ({ task, isOpen, onClose, onTaskUpdated, onTaskDeleted, isReadOnly }) => {
   const { profile } = useAuth()
@@ -19,7 +20,6 @@ export const TaskDetailsModal = ({ task, isOpen, onClose, onTaskUpdated, onTaskD
   const [taskType, setTaskType] = useState(task.task_type || 'exploration/other')
   const [isSavingTask, setIsSavingTask] = useState(false)
   const [error, setError] = useState(null)
-  const [milestones, setMilestones] = useState([])
 
   const isOverdue = () => {
     if (!task.deadline || status === 'Done') return false
@@ -41,7 +41,6 @@ export const TaskDetailsModal = ({ task, isOpen, onClose, onTaskUpdated, onTaskD
       setIsEditing(false)
       setError(null)
       fetchNotes()
-      fetchMilestones()
     }
   }, [isOpen, task])
 
@@ -70,50 +69,6 @@ export const TaskDetailsModal = ({ task, isOpen, onClose, onTaskUpdated, onTaskD
     }
   }
 
-  const fetchMilestones = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('milestones')
-        .select('task_update_id, milestone_description')
-        .eq('task_id', task.id)
-
-      if (error) throw error
-      setMilestones(data || [])
-    } catch (err) {
-      console.error('Error fetching milestones:', err.message)
-    }
-  }
-
-  const handleMarkMilestone = async (noteId, currentMilestoneText) => {
-    if (currentMilestoneText) {
-      alert(`Milestone summary: "${currentMilestoneText}"`)
-      return
-    }
-
-    const desc = window.prompt("Identify this progress note as a milestone. Enter a milestone description:")
-    if (desc === null) return
-    if (!desc.trim()) {
-      alert("Milestone description is required.")
-      return
-    }
-
-    try {
-      const { error: insertErr } = await supabase
-        .from('milestones')
-        .insert({
-          task_id: task.id,
-          task_update_id: noteId,
-          milestone_description: desc.trim(),
-          created_by: profile.id
-        })
-
-      if (insertErr) throw insertErr
-      fetchMilestones()
-    } catch (err) {
-      alert(`Failed to save milestone: ${err.message}`)
-    }
-  }
-
   const isCreator = task.created_by === profile?.id
   const isAdmin = profile?.role === 'admin' || profile?.role === 'supervisor'
   const canEdit = !isReadOnly && (isAdmin || isCreator)
@@ -129,9 +84,9 @@ export const TaskDetailsModal = ({ task, isOpen, onClose, onTaskUpdated, onTaskD
       return
     }
 
-    // Validate deadline is mandatory for assignment task type
+    // Time bound Board tasks require a deadline.
     if (taskType === 'assignment' && !deadline) {
-      setError('Deadline is mandatory for assignment task type.')
+      setError('Deadline is mandatory for time bound tasks.')
       return
     }
 
@@ -152,13 +107,14 @@ export const TaskDetailsModal = ({ task, isOpen, onClose, onTaskUpdated, onTaskD
 
         const { data: leaves, error: leaveErr } = await supabase
           .from('tasks')
-          .select('created_at')
+          .select('created_at,absence_day_fraction')
           .eq('title', 'Leave')
           .eq('created_by', profile.id)
         
         if (leaveErr) throw leaveErr
 
         const hasLeaveOnSelectedDate = leaves && leaves.some(l => 
+          Number(l.absence_day_fraction ?? 1) >= 1 &&
           new Date(l.created_at).toDateString() === taskDateStr
         )
 
@@ -340,7 +296,7 @@ export const TaskDetailsModal = ({ task, isOpen, onClose, onTaskUpdated, onTaskD
                       onChange={() => setTaskType('assignment')}
                       className="accent-brand-500"
                     />
-                    Assignment
+                    Time bound tasks
                   </label>
                   <label className="flex items-center gap-2 text-sm text-slate-350 cursor-pointer">
                     <input
@@ -461,7 +417,7 @@ export const TaskDetailsModal = ({ task, isOpen, onClose, onTaskUpdated, onTaskD
                     </span>
                     {task.task_type && (
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-brand-500/10 text-brand-400 border border-brand-500/20 uppercase tracking-wide">
-                        {task.task_type.replace('_', '/')}
+                        {getTaskTypeLabel(task.task_type)}
                       </span>
                     )}
                     {task.deadline && (
@@ -579,8 +535,6 @@ export const TaskDetailsModal = ({ task, isOpen, onClose, onTaskUpdated, onTaskD
                     hour: '2-digit',
                     minute: '2-digit'
                   })
-                  const milestoneObj = milestones.find(m => m.task_update_id === n.id)
-                  const isMilestone = !!milestoneObj
                   const isAuthor = n.user_id === profile?.id
                   const isAdmin = profile?.role === 'admin' || profile?.role === 'supervisor'
                   const canManageNote = isAuthor || isAdmin
@@ -600,21 +554,6 @@ export const TaskDetailsModal = ({ task, isOpen, onClose, onTaskUpdated, onTaskD
                         </span>
                         
                         <div className="flex items-center gap-3">
-                          {/* Milestone/Star button - visible to Admins only */}
-                          {isAdmin && (
-                            <button
-                              onClick={() => handleMarkMilestone(n.id, milestoneObj?.milestone_description)}
-                              className={`flex items-center gap-1 p-1 rounded-md transition-colors ${
-                                isMilestone 
-                                  ? 'text-amber-400 bg-amber-500/10 hover:bg-amber-500/20' 
-                                  : 'text-slate-500 hover:text-white bg-dark-900/50 hover:bg-dark-800'
-                              }`}
-                              title={isMilestone ? `Milestone: ${milestoneObj.milestone_description}` : "Mark as Milestone"}
-                            >
-                              <Star className={`h-3.5 w-3.5 ${isMilestone ? 'fill-current' : ''}`} />
-                            </button>
-                          )}
-
                           {/* Edit/Delete buttons - visible to author/admin when not read-only */}
                           {canManageNote && !isReadOnly && (
                             <div className="flex items-center gap-1">

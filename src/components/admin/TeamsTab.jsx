@@ -206,7 +206,7 @@ export const TeamsTab = ({
             <div className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 rounded-full bg-brand-400" />
               <h3 className="text-base font-bold text-white uppercase tracking-wider">
-                General Team Spaces ({generalTeams.length})
+                General Team Spaces (Internal) ({generalTeams.length})
               </h3>
             </div>
             {isGeneralTeamsCollapsed ? (
@@ -235,7 +235,7 @@ export const TeamsTab = ({
             <div className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 rounded-full bg-violet-400" />
               <h3 className="text-base font-bold text-white uppercase tracking-wider">
-                Team Specific Spaces ({specificTeams.length})
+                Team Specific Spaces (Engagements) ({specificTeams.length})
               </h3>
             </div>
             {isSpecificTeamsCollapsed ? (

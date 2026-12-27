@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { LogOut, User, Compass, Sun, Moon, QrCode, ShieldCheck, X, Loader, Users, ChevronDown, FlaskConical, CalendarCheck } from 'lucide-react'
-import swiftLogo from '../assets/swift_logo.png'
 import strideLogo from '../assets/stride_logo.png'
 import { supabase } from '../lib/supabaseClient'
 import * as OTPAuth from 'otpauth'
@@ -10,7 +9,7 @@ import { ProfileModal } from './ProfileModal'
 import { ActivityCalendar } from './ActivityCalendar'
 import { getTeamCategoryLabel } from '../lib/utils'
 
-export const Navbar = () => {
+export const Navbar = ({ mfaSetupRequest = 0 }) => {
   const { profile, logout, refreshProfile, isSupervisor } = useAuth()
   const [theme, setTheme] = useState(localStorage.getItem('theme') || 'dark')
 
@@ -26,9 +25,6 @@ export const Navbar = () => {
 
     if (!name) return <FlaskConical className={className} />
     const lowerName = name.toLowerCase().trim()
-    if (lowerName.includes('swift')) {
-      return <img src={swiftLogo} alt="Swift Build Team" className={`${className} rounded-full object-cover`} />
-    }
     if (lowerName.includes('stride')) {
       return <img src={strideLogo} alt="Stride Build Team" className={`${className} rounded-full object-cover`} />
     }
@@ -201,6 +197,9 @@ export const Navbar = () => {
   }
 
   const otpauthUrl = totpSecretObj ? totpSecretObj.totp.toString() : ''
+  useEffect(() => {
+    if (mfaSetupRequest > 0 && profile && !profile.totp_secret) handleOpenMfaModal()
+  }, [mfaSetupRequest])
   const qrCodeUrl = otpauthUrl 
     ? `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(otpauthUrl)}`
     : ''

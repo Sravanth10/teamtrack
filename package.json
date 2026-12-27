@@ -7,17 +7,26 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:leaves": "node --test tests/leave-reporting.test.js tests/absence-reporting-ui.test.js",
+    "test:onboarding": "node --test tests/onboarding.test.js",
+    "test:email": "node --test tests/absence-email.test.js tests/resend-email.test.js",
+    "test:imports": "node --test tests/imported-absences.test.js",
+    "test:engagements": "node --test tests/engagements.test.js tests/engagements-ui.test.js",
+    "test:logos": "node --test tests/build-team-logos.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.43.5",
+    "exceljs": "4.4.0",
     "lucide-react": "^0.379.0",
+    "nodemailer": "11.1.0",
     "otpauth": "^9.5.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.23.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.0",

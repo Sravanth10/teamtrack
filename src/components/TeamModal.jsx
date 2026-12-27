@@ -498,7 +498,7 @@ export const TeamModal = ({ team, isOpen, onClose, onSaved, labId }) => {
                   </button>
                 </div>
                 <p className="text-[10px] text-slate-500 mt-1.5 leading-normal">
-                  Deactivating a team space locks task updates, leave logs, and sticky note changes in read-only mode for members.
+                  Deactivating a team space locks task updates and leave logs in read-only mode for members.
                 </p>
               </div>
             )}

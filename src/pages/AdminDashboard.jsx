@@ -1,30 +1,34 @@
 import React, { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabaseClient'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import Navbar from '../components/Navbar'
 import TeamModal from '../components/TeamModal'
 import TeamsTab from '../components/admin/TeamsTab'
 import RegistrationsTab from '../components/admin/RegistrationsTab'
 import ProfilesTab from '../components/admin/ProfilesTab'
-import MilestonesTab from '../components/admin/MilestonesTab'
 import OverviewTab from '../components/admin/OverviewTab'
 import LeavesTab from '../components/admin/LeavesTab'
-import AlertsTab from '../components/admin/AlertsTab'
 import EditProfileModal from '../components/admin/EditProfileModal'
+import ReportAbsenceModal from '../components/ReportAbsenceModal'
 import {
   FolderPlus,
   Loader,
   Download,
+  Calendar,
   ArrowLeft,
   FlaskConical
 } from 'lucide-react'
 import { getTeamCategoryLabel, toDateKey } from '../lib/utils'
-import swiftLogo from '../assets/swift_logo.png'
+import { downloadExcelReport, getLabReportData } from '../lib/reports'
+import { groupLeaveTasks } from '../lib/leaves'
+import { fetchDashboardAbsences } from '../lib/absenceReporting'
+import { fetchImportedAbsences, importedAbsenceToReport } from '../lib/importedAbsences'
 import strideLogo from '../assets/stride_logo.png'
 
 export const AdminDashboard = () => {
   const navigate = useNavigate()
+  const location = useLocation()
   const { labId } = useParams()          // present when supervisor enters /supervisor/lab/:labId
   const { profile, isSupervisor } = useAuth()
   const isSupervisorView = !!labId       // true = supervisor entered a specific lab
@@ -41,9 +45,6 @@ export const AdminDashboard = () => {
 
     if (!name) return <FlaskConical className={className} />
     const lowerName = name.toLowerCase().trim()
-    if (lowerName.includes('swift')) {
-      return <img src={swiftLogo} alt="Swift Build Team" className={`${className} rounded-full object-cover`} />
-    }
     if (lowerName.includes('stride')) {
       return <img src={strideLogo} alt="Stride Build Team" className={`${className} rounded-full object-cover`} />
     }
@@ -55,7 +56,7 @@ export const AdminDashboard = () => {
 
   const [teams, setTeams] = useState([])
   const [pendingUsers, setPendingUsers] = useState([])
-  const [activeTab, setActiveTab] = useState('teams') // 'teams' or 'registrations'
+  const [activeTab, setActiveTab] = useState(() => location.state?.initialTab === 'leaves' ? 'leaves' : 'teams')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
@@ -65,6 +66,7 @@ export const AdminDashboard = () => {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [selectedTeam, setSelectedTeam] = useState(null)
   const [exporting, setExporting] = useState(false)
+  const [isAbsenceModalOpen, setIsAbsenceModalOpen] = useState(false)
 
   // Roles states for pending approvals
   const [approvingUserId, setApprovingUserId] = useState(null)
@@ -77,15 +79,12 @@ export const AdminDashboard = () => {
   const [editingUser, setEditingUser] = useState(null)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
 
-  // Milestones Tab States
-  const [milestones, setMilestones] = useState([])
-  const [milestonesLoading, setMilestonesLoading] = useState(false)
-
-  // Leaves Tab States (Lead Admin only, not shown for supervisors)
+  // Leaves Tab States (Lead Admins and supervisors)
   const [leaves, setLeaves] = useState([])
+  const [importedLeaves, setImportedLeaves] = useState([])
   const [leavesLoading, setLeavesLoading] = useState(false)
   // How many raw leave rows have been viewed, for the unread badge. Persisted to localStorage
-  // (keyed per admin) so the badge stays de-highlighted across page reloads until a new leave is logged.
+  // (keyed per viewer) so the badge stays de-highlighted across page reloads until a new leave is logged.
   const [leavesSeenCount, setLeavesSeenCount] = useState(() => {
     try {
       const stored = profile?.id ? localStorage.getItem(`teamtrack_leaves_seen_${profile.id}`) : null
@@ -94,22 +93,6 @@ export const AdminDashboard = () => {
       return 0
     }
   })
-
-  // Alerts Tab States (Lead Admin only, gated by supervisor-granted notifications_access)
-  const [alerts, setAlerts] = useState([])
-  const [alertsLoading, setAlertsLoading] = useState(false)
-  const [alertsMembers, setAlertsMembers] = useState([]) // roster for the member filter dropdown
-  const [alertsDateFrom, setAlertsDateFrom] = useState(() => {
-    const d = new Date()
-    d.setDate(d.getDate() - 14)
-    return toDateKey(d)
-  })
-  const [alertsDateTo, setAlertsDateTo] = useState(() => {
-    const d = new Date()
-    d.setDate(d.getDate() - 1)
-    return toDateKey(d)
-  })
-  const [alertsMemberFilter, setAlertsMemberFilter] = useState('all')
 
   // Team Overview States
   const [engagedCandidates, setEngagedCandidates] = useState([])
@@ -121,7 +104,7 @@ export const AdminDashboard = () => {
   const [isSpecificTeamsCollapsed, setIsSpecificTeamsCollapsed] = useState(false)
   const [isInactiveTeamsCollapsed, setIsInactiveTeamsCollapsed] = useState(false)
 
-  const handleExportCSV = async () => {
+  const handleExportLabReport = async () => {
     setExporting(true)
     try {
       const { data: tasksData, error: exportErr } = await supabase
@@ -155,79 +138,11 @@ export const AdminDashboard = () => {
         return
       }
 
-      const headers = [
-        'Member Name',
-        'Team Name',
-        'Team Description',
-        'Task Name',
-        'Task Description',
-        'Task Date',
-        'Deadline',
-        'Status of Task',
-        'Progress Note',
-        'Note Date'
-      ]
-
-      const escapeCSV = (val) => {
-        if (val === null || val === undefined) return ''
-        let str = String(val)
-        str = str.replace(/"/g, '""')
-        if (str.includes(',') || str.includes('\n') || str.includes('\r') || str.includes('"')) {
-          return `"${str}"`
-        }
-        return str
-      }
-
-      const rows = []
-      tasksData.forEach(task => {
-        const notesList = task.task_updates || []
-        if (notesList.length === 0) {
-          rows.push([
-            escapeCSV(task.users?.name || task.users?.email || 'Unassigned'),
-            escapeCSV(task.teams?.name || 'N/A'),
-            escapeCSV(task.teams?.description || ''),
-            escapeCSV(task.title),
-            escapeCSV(task.description || ''),
-            escapeCSV(new Date(task.created_at).toLocaleDateString()),
-            escapeCSV(task.deadline ? new Date(task.deadline).toLocaleDateString() : 'N/A'),
-            escapeCSV(task.title === 'Leave' ? 'Leave' : task.status),
-            escapeCSV(''),
-            escapeCSV('')
-          ])
-        } else {
-          // Sort chronologically ascending
-          const sortedNotes = [...notesList].sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
-          sortedNotes.forEach(note => {
-            rows.push([
-              escapeCSV(task.users?.name || task.users?.email || 'Unassigned'),
-              escapeCSV(task.teams?.name || 'N/A'),
-              escapeCSV(task.teams?.description || ''),
-              escapeCSV(task.title),
-              escapeCSV(task.description || ''),
-              escapeCSV(new Date(task.created_at).toLocaleDateString()),
-              escapeCSV(task.deadline ? new Date(task.deadline).toLocaleDateString() : 'N/A'),
-              escapeCSV(task.title === 'Leave' ? 'Leave' : task.status),
-              escapeCSV(note.note),
-              escapeCSV(new Date(note.created_at).toLocaleString())
-            ])
-          })
-        }
+      await downloadExcelReport({
+        ...getLabReportData(tasksData),
+        sheetName: 'Lab Report',
+        filename: `teamtrack_lab_report_${toDateKey(new Date())}.xlsx`
       })
-
-      const csvContent = [
-        headers.join(','),
-        ...rows.map(e => e.join(','))
-      ].join('\n')
-
-      const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), csvContent], { type: 'text/csv;charset=utf-8;' })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.setAttribute('href', url)
-      link.setAttribute('download', `teamtrack_tasks_report_${new Date().toISOString().split('T')[0]}.csv`)
-      link.style.visibility = 'hidden'
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
 
     } catch (err) {
       alert(`Export failed: ${err.message}`)
@@ -397,107 +312,61 @@ export const AdminDashboard = () => {
     }
   }
 
-  const fetchMilestones = async () => {
-    setMilestonesLoading(true)
-    try {
-      let query = supabase
-        .from('milestones')
-        .select(`
-          id,
-          milestone_description,
-          created_at,
-          tasks!inner (
-            id,
-            title,
-            description,
-            status,
-            created_at,
-            deadline,
-            teams!inner (
-              id,
-              name,
-              lab_id
-            )
-          ),
-          task_updates (
-            id,
-            note,
-            created_at,
-            users (
-              id,
-              name,
-              email
-            )
-          )
-        `)
-        .order('created_at', { ascending: false })
-
-      if (isSupervisorView && labId) {
-        query = query.eq('tasks.teams.lab_id', labId)
-      } else if (!isSupervisor) {
-        const { data: assignments } = await supabase
-          .from('lab_admins')
-          .select('lab_id')
-          .eq('user_id', profile?.id)
-        if (assignments && assignments.length > 0) {
-          const assignedLabIds = assignments.map(a => a.lab_id)
-          query = query.in('tasks.teams.lab_id', assignedLabIds)
-        }
-      }
-
-      const { data, error } = await query
-
-      if (error) throw error
-      setMilestones(data || [])
-    } catch (err) {
-      console.error('Error fetching milestones:', err.message)
-    } finally {
-      setMilestonesLoading(false)
-    }
-  }
-
   const fetchLeaves = async () => {
-    // Leaves tab is exclusive to Lead Admins — supervisors don't need this view
-    if (isSupervisor) {
-      setLeaves([])
-      return
-    }
-
     setLeavesLoading(true)
     try {
+      let dashboardLabIds = null
       let query = supabase
         .from('tasks')
         .select(`
-          id,
-          description,
-          created_at,
-          created_by,
+          *,
           users (
             id,
             name,
-            email
+            email,
+            employee_id
           ),
           teams!inner (
             id,
-            name,
             lab_id
           )
         `)
         .eq('title', 'Leave')
         .order('created_at', { ascending: false })
 
-      const { data: assignments } = await supabase
-        .from('lab_admins')
-        .select('lab_id')
-        .eq('user_id', profile?.id)
-      if (assignments && assignments.length > 0) {
-        const assignedLabIds = assignments.map(a => a.lab_id)
+      if (isSupervisorView && labId) {
+        dashboardLabIds = [labId]
+        query = query.eq('teams.lab_id', labId)
+      } else if (!isSupervisor) {
+        const { data: assignments, error: assignmentsErr } = await supabase
+          .from('lab_admins')
+          .select('lab_id')
+          .eq('user_id', profile?.id)
+
+        if (assignmentsErr) throw assignmentsErr
+        const assignedLabIds = (assignments || []).map(a => a.lab_id)
+        if (assignedLabIds.length === 0) {
+          setLeaves([])
+          setImportedLeaves([])
+          return
+        }
         query = query.in('teams.lab_id', assignedLabIds)
+        dashboardLabIds = assignedLabIds
       }
 
-      const { data, error } = await query
-      if (error) throw error
-      setLeaves(data || [])
+      // Load all scoped reports so older financial years remain searchable.
+      // A stable tie-breaker avoids inconsistent ordering for same-day leaves.
+      query = query.order('id', { ascending: false })
+      const allLeaves = []
+      while (true) {
+        const { data, error } = await query.range(allLeaves.length, allLeaves.length + 499)
+        if (error) throw error
+        if (!data?.length) break
+        allLeaves.push(...data)
+      }
+      allLeaves.push(...await fetchDashboardAbsences(supabase, { labIds: dashboardLabIds }))
+      setImportedLeaves(await fetchImportedAbsences(supabase, { labIds: dashboardLabIds }))
+      setLeaves(allLeaves)
     } catch (err) {
       console.error('Error fetching leaves:', err.message)
     } finally {
@@ -505,177 +374,8 @@ export const AdminDashboard = () => {
     }
   }
 
-  // Group individual per-date leave rows into a single ranged entry per member/team/description
-  const getGroupedLeaves = () => {
-    const groups = {}
-    leaves.forEach(task => {
-      const key = `${task.created_by}_${task.teams?.id}_${task.description}`
-      if (!groups[key]) {
-        groups[key] = {
-          user: task.users,
-          team: task.teams,
-          description: task.description,
-          dates: []
-        }
-      }
-      groups[key].dates.push(new Date(task.created_at))
-    })
-
-    return Object.values(groups).map((g, idx) => {
-      g.dates.sort((a, b) => a - b)
-      return {
-        key: idx,
-        user: g.user,
-        team: g.team,
-        description: g.description,
-        fromDate: g.dates[0],
-        toDate: g.dates[g.dates.length - 1]
-      }
-    }).sort((a, b) => b.fromDate - a.fromDate)
-  }
-
-  // Computes "missed progress" alerts live, straight from tasks/task_updates — no
-  // stored notifications table or backfill job to keep in sync. A day counts as
-  // missed for a member if it's a weekday, on/after they joined, before today,
-  // within the selected date range, and they neither created a task/progress
-  // note nor applied a leave that day.
-  const fetchAlerts = async () => {
-    if (isSupervisor || profile?.notifications_access !== true) {
-      setAlerts([])
-      return
-    }
-
-    setAlertsLoading(true)
-    try {
-      const { data: assignments } = await supabase
-        .from('lab_admins')
-        .select('lab_id')
-        .eq('user_id', profile?.id)
-      const labIds = (assignments || []).map(a => a.lab_id)
-      if (labIds.length === 0) {
-        setAlerts([])
-        setAlertsMembers([])
-        return
-      }
-
-      const { data: teamRows } = await supabase.from('teams').select('id').in('lab_id', labIds)
-      const teamIds = (teamRows || []).map(t => t.id)
-      if (teamIds.length === 0) {
-        setAlerts([])
-        setAlertsMembers([])
-        return
-      }
-
-      const { data: memberRows } = await supabase
-        .from('team_members')
-        .select('user_id, users ( id, name, email, role, created_at )')
-        .in('team_id', teamIds)
-
-      const membersById = {}
-      ;(memberRows || []).forEach((m) => {
-        if (m.users && m.users.role === 'member') {
-          membersById[m.users.id] = m.users
-        }
-      })
-      const memberIds = Object.keys(membersById)
-      setAlertsMembers(
-        Object.values(membersById).sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email))
-      )
-
-      if (memberIds.length === 0) {
-        setAlerts([])
-        return
-      }
-
-      const [y1, m1, d1] = alertsDateFrom.split('-').map(Number)
-      const [y2, m2, d2] = alertsDateTo.split('-').map(Number)
-      const rangeStart = new Date(y1, m1 - 1, d1)
-      const rangeEnd = new Date(y2, m2 - 1, d2, 23, 59, 59, 999)
-
-      const [{ data: tasksData }, { data: notesData }] = await Promise.all([
-        supabase
-          .from('tasks')
-          .select('created_by, title, created_at')
-          .in('created_by', memberIds)
-          .gte('created_at', rangeStart.toISOString())
-          .lte('created_at', rangeEnd.toISOString()),
-        supabase
-          .from('task_updates')
-          .select('user_id, created_at')
-          .in('user_id', memberIds)
-          .gte('created_at', rangeStart.toISOString())
-          .lte('created_at', rangeEnd.toISOString())
-      ])
-
-      const activityDays = new Set()
-      const leaveDays = new Set()
-
-      ;(tasksData || []).forEach((t) => {
-        const key = `${t.created_by}_${toDateKey(new Date(t.created_at))}`
-        if (t.title === 'Leave') {
-          leaveDays.add(key)
-        } else {
-          activityDays.add(key)
-        }
-      })
-      ;(notesData || []).forEach((n) => {
-        activityDays.add(`${n.user_id}_${toDateKey(new Date(n.created_at))}`)
-      })
-
-      const today = new Date()
-      today.setHours(0, 0, 0, 0)
-
-      const result = []
-      memberIds.forEach((memberId) => {
-        const member = membersById[memberId]
-        const joinDate = member.created_at ? new Date(member.created_at) : null
-        if (joinDate) joinDate.setHours(0, 0, 0, 0)
-
-        for (let d = new Date(rangeStart); d <= rangeEnd; d.setDate(d.getDate() + 1)) {
-          if (d >= today) continue
-          const dayOfWeek = d.getDay() // 0 = Sunday, 6 = Saturday
-          if (dayOfWeek === 0 || dayOfWeek === 6) continue
-          if (joinDate && d < joinDate) continue
-
-          const dateKey = toDateKey(d)
-          const key = `${memberId}_${dateKey}`
-          if (leaveDays.has(key) || activityDays.has(key)) continue
-
-          const memberName = member.name || member.email
-          result.push({
-            id: key,
-            memberId,
-            memberName,
-            date: dateKey,
-            dateObj: new Date(d),
-            message: `${memberName} has failed to record the daily progress on ${new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}.`
-          })
-        }
-      })
-
-      result.sort((a, b) => (a.date < b.date ? 1 : -1))
-      setAlerts(result)
-    } catch (err) {
-      console.error('Error fetching missed progress alerts:', err.message)
-    } finally {
-      setAlertsLoading(false)
-    }
-  }
-
-  const handleDeleteMilestone = async (milestoneId) => {
-    if (!window.confirm('Are you sure you want to remove this milestone?')) return
-    try {
-      const { error } = await supabase
-        .from('milestones')
-        .delete()
-        .eq('id', milestoneId)
-
-      if (error) throw error
-      fetchMilestones()
-    } catch (err) {
-      alert(`Failed to remove milestone: ${err.message}`)
-    }
-  }
+  const getGroupedLeaves = () => [...groupLeaveTasks(leaves), ...importedLeaves.map(importedAbsenceToReport)]
+    .sort((a, b) => (b.fromDate?.getTime() || 0) - (a.fromDate?.getTime() || 0))
 
   const loadData = async () => {
     setLoading(true)
@@ -702,7 +402,7 @@ export const AdminDashboard = () => {
         setCurrentLabId(assignments[0].lab_id)
       }
     }
-    await Promise.all([fetchTeams(), fetchPendingUsers(), fetchMilestones(), fetchLeaves()])
+    await Promise.all([fetchTeams(), fetchPendingUsers(), fetchLeaves()])
     setLoading(false)
   }
 
@@ -725,15 +425,6 @@ export const AdminDashboard = () => {
       }
     }
   }, [activeTab, leaves, profile?.id])
-
-  // Fetch/refetch Alerts whenever that tab is open or its date filters change —
-  // filters scope the underlying query, so results always match what's shown.
-  useEffect(() => {
-    if (activeTab === 'alerts') {
-      fetchAlerts()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, alertsDateFrom, alertsDateTo])
 
   // Manual non-debounced profile search query trigger for instant reloading after editing
   const triggerSearchQuery = async () => {
@@ -1008,10 +699,6 @@ export const AdminDashboard = () => {
 
   const groupedLeavesList = getGroupedLeaves()
 
-  const filteredAlerts = alertsMemberFilter === 'all'
-    ? alerts
-    : alerts.filter(a => a.memberId === alertsMemberFilter)
-
   const generalTeams = teams.filter(t => t.is_active !== false && (t.category || '').toLowerCase().trim() === 'general')
   const specificTeams = teams.filter(t => t.is_active !== false && (t.category || '').toLowerCase().trim() !== 'general')
   const inactiveTeams = teams.filter(t => t.is_active === false)
@@ -1056,12 +743,20 @@ export const AdminDashboard = () => {
 
           <div className="flex flex-col sm:flex-row gap-3">
             <button
-              onClick={handleExportCSV}
+              type="button"
+              onClick={() => setIsAbsenceModalOpen(true)}
+              className="flex items-center justify-center gap-2 rounded-xl bg-dark-900 border border-dark-700 hover:bg-dark-800 text-slate-350 hover:text-white font-semibold text-sm px-5 py-3 transition"
+            >
+              <Calendar className="h-5 w-5 text-brand-400" />
+              Report Leave / WFO
+            </button>
+            <button
+              onClick={handleExportLabReport}
               disabled={exporting}
               className="flex items-center justify-center gap-2 rounded-xl bg-dark-900 border border-dark-700 hover:bg-dark-800 text-slate-350 hover:text-white font-semibold text-sm px-5 py-3 transition"
             >
               <Download className="h-5 w-5 text-brand-400" />
-              {exporting ? 'Exporting...' : 'Export Report (Excel/CSV)'}
+              {exporting ? 'Exporting...' : 'Export Lab Report'}
             </button>
 
             <button
@@ -1119,24 +814,6 @@ export const AdminDashboard = () => {
           </button>
           <button
             onClick={() => {
-              setActiveTab('milestones')
-              fetchMilestones()
-            }}
-            className={`px-6 py-3.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
-              activeTab === 'milestones'
-                ? 'border-brand-500 text-white'
-                : 'border-transparent text-slate-400 hover:text-white'
-            }`}
-          >
-            <span>Milestones</span>
-            {milestones.length > 0 && (
-              <span className="bg-amber-500 text-dark-950 font-sans font-extrabold text-[10px] px-2 py-0.5 rounded-full border border-amber-600">
-                {milestones.length}
-              </span>
-            )}
-          </button>
-          <button
-            onClick={() => {
               setActiveTab('overview')
               fetchOverviewData()
             }}
@@ -1148,47 +825,28 @@ export const AdminDashboard = () => {
           >
             <span>Team Overview</span>
           </button>
-          {!isSupervisor && (
-            <button
-              onClick={() => {
-                setActiveTab('leaves')
-                fetchLeaves()
-              }}
-              className={`px-6 py-3.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
-                activeTab === 'leaves'
-                  ? 'border-brand-500 text-white'
-                  : 'border-transparent text-slate-400 hover:text-white'
-              }`}
-            >
-              <span>Leaves</span>
-              {groupedLeavesList.length > 0 && (
-                <span className={`font-sans font-extrabold text-[10px] px-2 py-0.5 rounded-full border transition-colors ${
-                  activeTab === 'leaves' || leaves.length <= leavesSeenCount
-                    ? 'bg-dark-800 text-slate-400 border-dark-700'
-                    : 'bg-amber-500 text-dark-950 border-amber-600 animate-pulse'
-                }`}>
-                  {groupedLeavesList.length}
-                </span>
-              )}
-            </button>
-          )}
-          {!isSupervisor && profile?.notifications_access === true && (
-            <button
-              onClick={() => setActiveTab('alerts')}
-              className={`px-6 py-3.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
-                activeTab === 'alerts'
-                  ? 'border-brand-500 text-white'
-                  : 'border-transparent text-slate-400 hover:text-white'
-              }`}
-            >
-              <span>Alerts</span>
-              {alerts.length > 0 && (
-                <span className="bg-amber-500 text-dark-950 font-sans font-extrabold text-[10px] px-2 py-0.5 rounded-full border border-amber-600">
-                  {alerts.length}
-                </span>
-              )}
-            </button>
-          )}
+          <button
+            onClick={() => {
+              setActiveTab('leaves')
+              fetchLeaves()
+            }}
+            className={`px-6 py-3.5 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+              activeTab === 'leaves'
+                ? 'border-brand-500 text-white'
+                : 'border-transparent text-slate-400 hover:text-white'
+            }`}
+          >
+            <span>Leaves</span>
+            {groupedLeavesList.length > 0 && (
+              <span className={`font-sans font-extrabold text-[10px] px-2 py-0.5 rounded-full border transition-colors ${
+                activeTab === 'leaves' || leaves.length <= leavesSeenCount
+                  ? 'bg-dark-800 text-slate-400 border-dark-700'
+                  : 'bg-amber-500 text-dark-950 border-amber-600 animate-pulse'
+              }`}>
+                {groupedLeavesList.length}
+              </span>
+            )}
+          </button>
         </div>
 
         {/* Loading Spinner */}
@@ -1241,14 +899,6 @@ export const AdminDashboard = () => {
               />
             )}
 
-            {activeTab === 'milestones' && (
-              <MilestonesTab
-                milestones={milestones}
-                milestonesLoading={milestonesLoading}
-                onDeleteMilestone={handleDeleteMilestone}
-              />
-            )}
-
             {activeTab === 'overview' && (
               <OverviewTab
                 engagedCandidates={engagedCandidates}
@@ -1261,26 +911,20 @@ export const AdminDashboard = () => {
               />
             )}
 
-            {activeTab === 'leaves' && !isSupervisor && (
-              <LeavesTab groupedLeaves={groupedLeavesList} leavesLoading={leavesLoading} />
+            {activeTab === 'leaves' && (
+              <LeavesTab groupedLeaves={groupedLeavesList} leavesLoading={leavesLoading} profile={profile} onSaved={fetchLeaves} />
             )}
 
-            {activeTab === 'alerts' && !isSupervisor && profile?.notifications_access === true && (
-              <AlertsTab
-                filteredAlerts={filteredAlerts}
-                alertsLoading={alertsLoading}
-                alertsMembers={alertsMembers}
-                alertsDateFrom={alertsDateFrom}
-                onAlertsDateFromChange={setAlertsDateFrom}
-                alertsDateTo={alertsDateTo}
-                onAlertsDateToChange={setAlertsDateTo}
-                alertsMemberFilter={alertsMemberFilter}
-                onAlertsMemberFilterChange={setAlertsMemberFilter}
-              />
-            )}
           </>
         )}
       </main>
+
+      {isAbsenceModalOpen && <ReportAbsenceModal
+        profile={profile}
+        initialLabId={labId || currentLabId}
+        onClose={() => setIsAbsenceModalOpen(false)}
+        onSaved={async () => { setActiveTab('leaves'); await fetchLeaves() }}
+      />}
 
       {/* Team configuration Modal */}
       <TeamModal

@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AuthProvider } from './context/AuthContext'
 import Login from './pages/Login'
 import ResetPassword from './pages/ResetPassword'
+import FirstLogin from './pages/FirstLogin'
 import AdminDashboard from './pages/AdminDashboard'
 import SupervisorDashboard from './pages/SupervisorDashboard'
 import TeamSpace from './pages/TeamSpace'
@@ -30,6 +31,7 @@ function App() {
           {/* Public login/register page */}
           <Route path="/login" element={<Login />} />
           <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/first-login" element={<FirstLogin />} />
 
           {/* Secure TOTP screen */}
           <Route path="/verify-otp" element={<VerifyOTP />} />

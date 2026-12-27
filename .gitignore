@@ -16,6 +16,13 @@ node_modules/
 .DS_Store
 *.pem
 
+# Private provisioning credentials and local CLI state
+/.private/
+/supabase/.temp/
+
+# Employee source workbook stays local; contains employee and absence data.
+/docs/Employees_Leaves_WFOs.xlsx
+
 # Local env files
 .env
 .env.local

@@ -1,5 +1,6 @@
 import React from 'react'
 import { Calendar, ArrowRight, CheckCircle2, Play, CircleAlert, Pause } from 'lucide-react'
+import { getTaskTypeLabel } from '../lib/utils'
 
 export const TaskCard = ({ task, onUpdateStatus, onClick, canMove = true }) => {
   const { title, description, status, created_at, deadline } = task
@@ -85,7 +86,7 @@ export const TaskCard = ({ task, onUpdateStatus, onClick, canMove = true }) => {
             </h4>
             {task.task_type && (
               <span className="text-[10px] text-slate-500 font-semibold mt-1">
-                Type: <span className="text-slate-400 font-medium capitalize">{task.task_type.replace('_', '/')}</span>
+                Type: <span className="text-slate-400 font-medium">{getTaskTypeLabel(task.task_type)}</span>
               </span>
             )}
           </div>

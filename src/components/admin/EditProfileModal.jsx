@@ -113,7 +113,6 @@ export const EditProfileModal = ({ isOpen, user, profile, isSupervisor, onClose,
   const [skillsInput, setSkillsInput] = useState('')
   const [isSkillsDropdownOpen, setIsSkillsDropdownOpen] = useState(false)
   const [editSkillLevel, setEditSkillLevel] = useState('foundation')
-  const [editNotificationsAccess, setEditNotificationsAccess] = useState(false)
   const [editIndividualCategory, setEditIndividualCategory] = useState('Training')
   const [isSaving, setIsSaving] = useState(false)
 
@@ -129,7 +128,6 @@ export const EditProfileModal = ({ isOpen, user, profile, isSupervisor, onClose,
       setEditRapidJoiningDate(user.rapid_joining_date || '')
       setEditSkills(user.skills || [])
       setEditSkillLevel(user.skill_level || 'foundation')
-      setEditNotificationsAccess(user.notifications_access === true)
       setSkillsInput('')
       setIsSkillsDropdownOpen(false)
 
@@ -190,11 +188,6 @@ export const EditProfileModal = ({ isOpen, user, profile, isSupervisor, onClose,
       // Only supervisors can modify the skill level of admins and members
       if (profile?.role === 'supervisor') {
         updatePayload.skill_level = editSkillLevel
-      }
-
-      // Only supervisors can grant/revoke the notifications feature, and only for Lead Admins
-      if (profile?.role === 'supervisor' && editRole === 'admin') {
-        updatePayload.notifications_access = editNotificationsAccess
       }
 
       const { error: updateErr } = await supabase
@@ -394,34 +387,6 @@ export const EditProfileModal = ({ isOpen, user, profile, isSupervisor, onClose,
               <div className="w-full rounded-lg border border-dark-800 bg-dark-950/50 px-4 py-2.5 text-slate-400 text-sm capitalize select-none">
                 {editRole === 'supervisor' ? 'management' : editSkillLevel}
               </div>
-            </div>
-          )}
-
-          {/* Notifications Feature Access (Supervisors granting access to Lead Admins only) */}
-          {profile?.role === 'supervisor' && editRole === 'admin' && (
-            <div className="flex items-center justify-between rounded-lg border border-dark-700 bg-dark-950 px-4 py-3">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Notifications Access
-                </label>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Lets this admin see missed-progress alerts for members in their Build Team.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditNotificationsAccess(!editNotificationsAccess)}
-                className={`relative shrink-0 h-6 w-11 rounded-full transition-colors ${
-                  editNotificationsAccess ? 'bg-brand-500' : 'bg-dark-700'
-                }`}
-                title={editNotificationsAccess ? 'Disable notifications access' : 'Enable notifications access'}
-              >
-                <span
-                  className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-                    editNotificationsAccess ? 'translate-x-5' : 'translate-x-0.5'
-                  }`}
-                />
-              </button>
             </div>
           )}
 

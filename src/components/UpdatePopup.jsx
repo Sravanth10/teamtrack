@@ -71,18 +71,6 @@ export const UpdatePopup = () => {
               </div>
             </div>
 
-            <div className="flex items-start gap-2.5">
-              <span className="mt-1 rounded bg-brand-500/20 text-brand-400 p-1 shrink-0">
-                <ChevronRight className="h-4 w-4" />
-              </span>
-              <div>
-                <span className="font-bold text-white text-base">Visible to Your Admin Too</span>
-                <p className="text-slate-300 text-sm mt-1 leading-relaxed">
-                  Missed days are also visible to your Team Lead Admin, who can review them by member and date range
-                  to follow up on missed daily progress.
-                </p>
-              </div>
-            </div>
           </div>
         </div>
 

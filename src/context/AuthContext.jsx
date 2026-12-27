@@ -1,23 +1,42 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { getPasswordChangeRequired } from '../lib/onboarding'
 
 export const AuthContext = createContext({
   user: null,
   profile: null,
   loading: true,
+  passwordChangeRequired: false,
+  onboardingError: null,
   isSupervisor: false,
   isAdmin: false,
   login: async () => {},
   logout: async () => {},
   refreshProfile: async () => {},
   resetPassword: async () => {},
-  updatePassword: async () => {}
+  updatePassword: async () => {},
+  refreshOnboarding: async () => false
 })
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [passwordChangeRequired, setPasswordChangeRequired] = useState(false)
+  const [onboardingError, setOnboardingError] = useState(null)
+
+  const refreshOnboarding = async (account = user) => {
+    try {
+      const required = await getPasswordChangeRequired(supabase, account)
+      setPasswordChangeRequired(required)
+      setOnboardingError(null)
+      return required
+    } catch (error) {
+      setPasswordChangeRequired(true)
+      setOnboardingError(error.message)
+      return true
+    }
+  }
 
   const fetchProfile = async (userId) => {
     try {
@@ -89,11 +108,13 @@ export const AuthProvider = ({ children }) => {
 
         if (result.session) {
           setUser(result.session.user)
+          await refreshOnboarding(result.session.user)
           const prof = await fetchProfile(result.session.user.id)
           if (isMounted) setProfile(prof)
         } else {
           setUser(null)
           setProfile(null)
+          setPasswordChangeRequired(false)
         }
         if (isMounted) setLoading(false)
       })
@@ -107,7 +128,7 @@ export const AuthProvider = ({ children }) => {
 
     // Listen for auth state changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (event, session) => {
+      (event, session) => {
         if (!isMounted) return
 
         // PASSWORD_RECOVERY is handled locally in ResetPassword.jsx.
@@ -119,15 +140,23 @@ export const AuthProvider = ({ children }) => {
           return
         }
 
-        if (session) {
-          setUser(session.user)
-          const prof = await fetchProfile(session.user.id)
-          if (isMounted) setProfile(prof)
-        } else {
-          setUser(null)
-          setProfile(null)
-        }
-        if (isMounted) setLoading(false)
+        // Supabase holds its auth lock while notifying listeners. Defer API
+        // reads until that notification returns so sign-in/password updates
+        // cannot wait on their own session lock.
+        setTimeout(async () => {
+          if (!isMounted) return
+          if (session) {
+            setUser(session.user)
+            await refreshOnboarding(session.user)
+            const prof = await fetchProfile(session.user.id)
+            if (isMounted) setProfile(prof)
+          } else {
+            setUser(null)
+            setProfile(null)
+            setPasswordChangeRequired(false)
+          }
+          if (isMounted) setLoading(false)
+        }, 0)
       }
     )
 
@@ -257,7 +286,10 @@ export const AuthProvider = ({ children }) => {
     logout,
     refreshProfile,
     resetPassword,
-    updatePassword
+    updatePassword,
+    passwordChangeRequired,
+    onboardingError,
+    refreshOnboarding
   }
 
   return (
