@@ -8,6 +8,10 @@ export default {
   theme: {
     extend: {
       colors: {
+        review: {
+          surface: 'rgb(var(--color-review-bg) / var(--color-review-bg-opacity))',
+          text: 'rgb(var(--color-review-text) / <alpha-value>)',
+        },
         brand: {
           50: '#f5f7ff',
           100: '#ebf0ff',
