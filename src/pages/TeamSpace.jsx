@@ -9,7 +9,7 @@ import ProjectDetailsModal from '../components/ProjectDetailsModal'
 import EngagementAssignments from '../components/engagements/EngagementAssignments'
 import { isEngagementSpace } from '../lib/engagements'
 import { ABSENCE_TYPES, getLeaveContacts, getLeaveReporterLabel, formatLeaveDescription, parseLeaveDescription, validateLeaveDetails } from '../lib/leaves'
-import { fetchDashboardAbsences } from '../lib/absenceReporting'
+import { fetchDashboardAbsences, validateAbsenceRange } from '../lib/absenceReporting'
 import { fetchImportedAbsences, importedAbsenceToReport, canEditImportedAbsence, getImportedDateLabel } from '../lib/importedAbsences'
 import EditImportedAbsenceModal from '../components/EditImportedAbsenceModal'
 import { 
@@ -327,7 +327,7 @@ export const TeamSpace = () => {
 
   const handleReportLeave = async (e) => {
     e.preventDefault()
-    const validationError = validateLeaveDetails(leaveDetails)
+    const validationError = validateLeaveDetails(leaveDetails) || validateAbsenceRange(leaveStartDate, leaveEndDate)
     if (validationError) {
       setLeaveError(validationError)
       return
@@ -336,20 +336,8 @@ export const TeamSpace = () => {
     setIsSubmittingLeave(true)
     setLeaveError(null)
     try {
-      const start = new Date(leaveStartDate)
-      const end = new Date(leaveEndDate)
-      
-      if (start.getDay() === 0 || start.getDay() === 6) {
-        throw new Error('From Date cannot be a weekend (Saturday or Sunday).')
-      }
-      
-      if (end.getDay() === 0 || end.getDay() === 6) {
-        throw new Error('To Date cannot be a weekend (Saturday or Sunday).')
-      }
-      
-      if (end < start) {
-        throw new Error('End date cannot be earlier than start date.')
-      }
+      const start = new Date(`${leaveStartDate}T12:00:00`)
+      const end = new Date(`${leaveEndDate}T12:00:00`)
 
       // Generate range of dates (excluding Sat/Sun)
       const datesArray = []
@@ -439,30 +427,15 @@ export const TeamSpace = () => {
     }
   }
   const handleStartDateChange = (val) => {
-    const d = new Date(val)
-    if (d.getDay() === 0 || d.getDay() === 6) {
-      alert('Weekends (Saturday/Sunday) are non-selectable. Please choose a weekday.')
-      // reset to current date, or next Monday if current is weekend
-      const today = new Date()
-      if (today.getDay() === 0) today.setDate(today.getDate() + 1)
-      else if (today.getDay() === 6) today.setDate(today.getDate() + 2)
-      setLeaveStartDate(today.toISOString().split('T')[0])
-    } else {
-      setLeaveStartDate(val)
-    }
+    // Native date pickers can emit intermediate dates while navigating months.
+    // Validate the completed range on submit, without interrupting navigation.
+    setLeaveStartDate(val)
+    setLeaveError(null)
   }
 
   const handleEndDateChange = (val) => {
-    const d = new Date(val)
-    if (d.getDay() === 0 || d.getDay() === 6) {
-      alert('Weekends (Saturday/Sunday) are non-selectable. Please choose a weekday.')
-      const today = new Date()
-      if (today.getDay() === 0) today.setDate(today.getDate() + 1)
-      else if (today.getDay() === 6) today.setDate(today.getDate() + 2)
-      setLeaveEndDate(today.toISOString().split('T')[0])
-    } else {
-      setLeaveEndDate(val)
-    }
+    setLeaveEndDate(val)
+    setLeaveError(null)
   }
 
   // Group leaves by author and description so range is shown as one entry
@@ -1249,10 +1222,11 @@ export const TeamSpace = () => {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  <label htmlFor="leave-from-date" className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
                     From Date
                   </label>
                   <input
+                    id="leave-from-date"
                     type="date"
                     value={leaveStartDate}
                     onChange={(e) => handleStartDateChange(e.target.value)}
@@ -1261,10 +1235,11 @@ export const TeamSpace = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  <label htmlFor="leave-to-date" className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
                     To Date
                   </label>
                   <input
+                    id="leave-to-date"
                     type="date"
                     value={leaveEndDate}
                     onChange={(e) => handleEndDateChange(e.target.value)}
@@ -1273,6 +1248,8 @@ export const TeamSpace = () => {
                   />
                 </div>
               </div>
+
+              <p className="text-xs text-slate-500">Choose working days for the start and end dates. Weekends within the range are skipped.</p>
 
               <div>
                 <label htmlFor="leave-reason" className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">

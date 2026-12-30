@@ -40,13 +40,16 @@ const client = {
     return { data: [], error: null }
   },
   from(table) {
+    let deletion
     const query = {
-      select() { return this }, eq() { return this }, in() { return this }, is() { return this }, order() { return this },
+      select() { return this }, eq(...filter) { deletion?.filters.push(['eq', ...filter]); return this }, in(...filter) { deletion?.filters.push(['in', ...filter]); return this }, is(...filter) { deletion?.filters.push(['is', ...filter]); return this }, order() { return this },
+      delete() { deletion = { table, deleting: true, filters: [] }; context.calls.push(deletion); return this },
       single() { return Promise.resolve({ data: context.states.team, error: null }) },
       maybeSingle() { return Promise.resolve({ data: { id: 'membership' }, error: null }) },
       insert(rows) { context.calls.push({ table, rows }); return Promise.resolve({ data: null, error: null }) },
       range(from, to) { return Promise.resolve({ data: (table === 'imported_absence_reports' ? context.importedRows : context.dashboardTasks).slice(from, to + 1), error: null }) },
       then(resolve, reject) {
+        if (deletion) return Promise.resolve({ data: context.deletedRows || [{ id: 'day-1' }, { id: 'day-2' }], error: context.deleteError || null }).then(resolve, reject)
         return Promise.resolve({ data: table === 'tasks' ? context.workspaceTasks : [], error: null }).then(resolve, reject)
       }
     }
@@ -143,6 +146,39 @@ test('imported report cards show red review warnings, preserve missing dates, fi
     tree = render(leavesTab, props)
     assert(renderToStaticMarkup(tree).includes('No matching reports'))
   }
+})
+
+test('staff leave cards offer full-report deletion with confirmation, refresh and failure feedback; members have no icon', async () => {
+  const native = leaves.groupLeaveTasks([
+    { id: 'day-1', created_by: 'subject', leave_report_id: 'native', created_at: '2026-12-31T12:00:00Z', description: '[Type: LEAVE] Reason: Personal', users: { id: 'subject', name: 'Member', role: 'member' } },
+    { id: 'day-2', created_by: 'subject', leave_report_id: 'native', created_at: '2027-01-01T12:00:00Z', description: '[Type: LEAVE] Reason: Personal', users: { id: 'subject', name: 'Member', role: 'member' } }
+  ])[0]
+  const originalWindow = globalThis.window
+  try {
+    for (const role of ['supervisor', 'admin', 'member']) {
+      setup(leavesTab, role)
+      let refreshed = 0, confirmation = ''
+      globalThis.window = { confirm: message => { confirmation = message; return false } }
+      const props = { groupedLeaves: [native], leavesLoading: false, profile: context.profile, onSaved() { refreshed++ } }
+      let tree = render(leavesTab, props)
+      const icon = find(tree, node => String(node.props?.['aria-label']).startsWith('Delete absence report'))
+      assert.equal(Boolean(icon), role !== 'member')
+      if (!icon) continue
+      await icon.props.onClick()
+      assert.equal(context.calls.length, 0); assert.equal(refreshed, 0)
+      assert(confirmation.includes('entire report'))
+      globalThis.window.confirm = () => true
+      await icon.props.onClick()
+      assert.equal(refreshed, 1)
+      assert(context.calls[0].filters.some(filter => filter[0] === 'eq' && filter[1] === 'leave_report_id' && filter[2] === 'native'))
+      context.deleteError = { message: 'Permission denied' }
+      await icon.props.onClick()
+      tree = render(leavesTab, props)
+      assert(renderToStaticMarkup(tree).includes('Permission denied'))
+      assert.equal(context.states.deletingReport, null)
+      assert.equal(refreshed, 1)
+    }
+  } finally { if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow }
 })
 
 test('members can open their imported report editor and half days do not block task entry', () => {
@@ -383,4 +419,53 @@ test('member multi-day submission shares one report UUID so it can produce one e
   assert.equal(new Set(submission.rows.map(row => row.leave_report_id)).size, 1)
   assert.match(submission.rows[0].leave_report_id, /^[0-9a-f-]{36}$/)
   assert(submission.rows.every(row => row.created_by === 'reporter' && row.team_id === 'workspace'))
+})
+
+test('member date-picker navigation never alerts or resets dates; invalid dates are rejected inline on submission', async () => {
+  setup(teamSpace, 'member', {
+    team: { id: 'workspace', name: 'Workspace', is_active: true, category: 'general', labs: lab },
+    loading: false, isLeaveModalOpen: true, leaveType: 'leave', leaveSubtype: 'Casual Leave',
+    leaveId: 'L-501', leaveReason: 'Appointment', leaveDiscussedWith: '124114', leaveApprovedBy: '117133',
+    leaveStartDate: '2027-01-04', leaveEndDate: '2027-01-06'
+  })
+  const oldAlert = globalThis.alert
+  let alerts = 0
+  globalThis.alert = () => { alerts++ }
+  try {
+    for (const [fieldId, stateKey] of [['leave-from-date', 'leaveStartDate'], ['leave-to-date', 'leaveEndDate']]) {
+      for (const value of ['2027-01-02', '2027-01-03', '', '2027-02-01']) {
+        const tree = render(teamSpace)
+        find(tree, node => node.props?.id === fieldId).props.onChange({ target: { value } })
+        assert.equal(context.states[stateKey], value)
+        assert.equal(context.states.leaveError, null)
+        assert.equal(alerts, 0)
+        assert.equal(context.calls.length, 0)
+      }
+    }
+    for (const [from, to, message] of [
+      ['2027-01-02', '2027-01-04', /working days/],
+      ['2027-01-01', '2027-01-03', /working days/],
+      ['', '2027-01-04', /valid From and To dates/],
+      ['2027-01-05', '2027-01-04', /cannot be earlier/]
+    ]) {
+      context.states.leaveStartDate = from; context.states.leaveEndDate = to
+      let tree = render(teamSpace)
+      await find(tree, node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+      assert.match(context.states.leaveError, message)
+      tree = render(teamSpace)
+      assert(find(tree, node => node.props?.role === 'alert'))
+      assert.equal(context.calls.length, 0)
+      assert.equal(alerts, 0)
+    }
+    let tree = render(teamSpace)
+    find(tree, node => node.props?.id === 'leave-from-date').props.onChange({ target: { value: '2027-01-01' } })
+    find(tree, node => node.props?.id === 'leave-to-date').props.onChange({ target: { value: '2027-01-04' } })
+    tree = render(teamSpace)
+    await find(tree, node => node.type === 'form').props.onSubmit({ preventDefault() {} })
+    const inserted = context.calls.find(call => call.table === 'tasks' && call.rows)
+    assert(inserted, context.states.leaveError)
+    assert.equal(inserted.rows.length, 2, 'Friday and Monday, skipping the weekend')
+    assert.equal(alerts, 0)
+    await new Promise(resolve => setImmediate(resolve))
+  } finally { if (oldAlert === undefined) delete globalThis.alert; else globalThis.alert = oldAlert }
 })

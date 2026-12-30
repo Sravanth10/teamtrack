@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react'
-import { Calendar, Download, Filter, Loader, RotateCcw, Search, Pencil, AlertTriangle } from 'lucide-react'
+import { Calendar, Download, Filter, Loader, RotateCcw, Search, Pencil, AlertTriangle, Trash2 } from 'lucide-react'
+import { supabase } from '../../lib/supabaseClient'
+import { canDeleteLeaveReport, deleteLeaveReport } from '../../lib/absenceReporting'
 import EditImportedAbsenceModal from '../EditImportedAbsenceModal'
 import { canEditImportedAbsence, getImportedDateLabel } from '../../lib/importedAbsences'
 import {
@@ -38,6 +40,8 @@ export const LeavesTab = ({ groupedLeaves, leavesLoading, profile, onSaved }) =>
   const [exportError, setExportError] = useState(null)
   const [exporting, setExporting] = useState(false)
   const [editingReport, setEditingReport] = useState(null)
+  const [deletingReport, setDeletingReport] = useState(null)
+  const [deleteError, setDeleteError] = useState(null)
   const financialYears = useMemo(() => (
     [...new Set([...getLeaveFinancialYears(groupedLeaves), Number(filters.financialYear)])].sort((a, b) => b - a)
   ), [groupedLeaves, filters.financialYear])
@@ -62,6 +66,19 @@ export const LeavesTab = ({ groupedLeaves, leavesLoading, profile, onSaved }) =>
     } finally {
       setExporting(false)
     }
+  }
+
+  const handleDeleteLeave = async leave => {
+    if (deletingReport || !canDeleteLeaveReport(leave, profile)) return
+    const report = groupedLeaves.find(row => row.key === leave.key) || leave
+    const person = report.user?.name || report.user?.email || 'this person'
+    if (!window.confirm(`Delete this absence report for ${person} (${getImportedDateLabel(report)})? The entire report and all its days will be removed.`)) return
+    setDeletingReport(report.key); setDeleteError(null)
+    try {
+      await deleteLeaveReport(supabase, report)
+      await onSaved?.()
+    } catch (err) { setDeleteError(`Unable to delete report: ${err.message}`) }
+    finally { setDeletingReport(null) }
   }
 
   return (
@@ -98,6 +115,7 @@ export const LeavesTab = ({ groupedLeaves, leavesLoading, profile, onSaved }) =>
           {exportError}
         </div>
       )}
+      {deleteError && <div role="alert" className="rounded-xl border border-rose-500/20 bg-review-surface p-3 text-sm text-review-text">{deleteError}</div>}
 
       <div className="rounded-2xl border border-dark-800 bg-dark-900 p-4 space-y-4">
         <div className="flex items-center justify-between gap-3">
@@ -256,9 +274,11 @@ export const LeavesTab = ({ groupedLeaves, leavesLoading, profile, onSaved }) =>
                       <p className="text-[10px] text-slate-500 font-mono select-all">Emp ID: {leave.user.employee_id}</p>
                     )}
                   </div>
-                  <span className={`px-2 py-0.5 text-[9px] uppercase font-bold tracking-wide rounded border shrink-0 ${typeStyle}`}>
+                  <div className="flex shrink-0 items-center gap-2"><span className={`px-2 py-0.5 text-[9px] uppercase font-bold tracking-wide rounded border shrink-0 ${typeStyle}`}>
                     {type}
                   </span>
+                  {canDeleteLeaveReport(leave, profile) && <button type="button" aria-label={`Delete absence report for ${leave.user?.name || leave.user?.email || 'this person'}`} title="Delete entire report" disabled={Boolean(deletingReport)} onClick={() => handleDeleteLeave(leave)} className="rounded-lg border border-rose-500/20 p-1.5 text-rose-400 hover:bg-rose-500/10 disabled:opacity-40">{deletingReport === leave.key ? <Loader className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}</button>}
+                  </div>
                 </div>
 
                 {leave.imported && <div className="flex flex-wrap items-center justify-between gap-2">

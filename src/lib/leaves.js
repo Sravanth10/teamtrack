@@ -215,7 +215,7 @@ export const groupLeaveTasks = tasks => {
     if (!groups.has(key)) {
       groups.set(key, {
         key, subjectId: task.created_by, user: task.users,
-        description: task.description, dates: [],
+        description: task.description, dates: [], taskIds: [], reportId: task.leave_report_id || null,
         reportedBy: task.reported_by_name ? {
           id: task.reported_by, name: task.reported_by_name,
           employeeId: task.reported_by_employee_id
@@ -223,6 +223,7 @@ export const groupLeaveTasks = tasks => {
       })
     }
     groups.get(key).dates.push(new Date(task.created_at))
+    groups.get(key).taskIds.push(task.id)
   })
   return [...groups.values()].map(group => {
     group.dates.sort((a, b) => a - b)

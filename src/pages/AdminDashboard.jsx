@@ -324,7 +324,8 @@ export const AdminDashboard = () => {
             id,
             name,
             email,
-            employee_id
+            employee_id,
+            role
           ),
           teams!inner (
             id,

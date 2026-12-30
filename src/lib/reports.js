@@ -41,36 +41,39 @@ export const getLabReportData = (tasks) => {
   }
 }
 
-export const buildExcelReport = async ({ sheetName, headers, rows, columnFormats = {} }) => {
+export const buildExcelReport = async (report) => {
   // Load the workbook library only when an export is requested.
   const { default: ExcelJS } = await import('exceljs')
   const workbook = new ExcelJS.Workbook()
   workbook.creator = 'TeamTrack'
-  const sheet = workbook.addWorksheet(sheetName, {
-    views: [{ state: 'frozen', ySplit: 1 }],
-    properties: { defaultRowHeight: 30 }
-  })
-  sheet.addTable({
-    name: 'TeamTrackReport', ref: 'A1', headerRow: true, totalsRow: false,
-    style: { theme: 'TableStyleMedium2', showRowStripes: true },
-    columns: headers.map(name => ({ name, filterButton: true })),
-    rows
-  })
-  sheet.columns.forEach((column, index) => {
-    let width = headers[index].length + 3
-    column.eachCell(cell => {
-      const length = cell.value instanceof Date ? 20 : String(cell.value ?? '')
-        .split(/\r?\n/).reduce((longest, line) => Math.max(longest, line.length), 0)
-      width = Math.max(width, length + 2)
+  const sheets = report.sheets || [report]
+  sheets.forEach(({ sheetName, headers, rows, columnFormats = {} }, sheetIndex) => {
+    const sheet = workbook.addWorksheet(sheetName, {
+      views: [{ state: 'frozen', ySplit: 1 }],
+      properties: { defaultRowHeight: 30 }
     })
-    column.width = Math.min(60, Math.max(16, width))
-    column.alignment = { vertical: 'top', wrapText: true }
-    if (columnFormats[index + 1]) column.numFmt = columnFormats[index + 1]
+    sheet.addTable({
+      name: sheetIndex ? `TeamTrackReport${sheetIndex + 1}` : 'TeamTrackReport', ref: 'A1', headerRow: true, totalsRow: false,
+      style: { theme: 'TableStyleMedium2', showRowStripes: true },
+      columns: headers.map(name => ({ name, filterButton: true })),
+      rows
+    })
+    sheet.columns.forEach((column, index) => {
+      let width = headers[index].length + 3
+      column.eachCell(cell => {
+        const length = cell.value instanceof Date ? 20 : String(cell.value ?? '')
+          .split(/\r?\n/).reduce((longest, line) => Math.max(longest, line.length), 0)
+        width = Math.max(width, length + 2)
+      })
+      column.width = Math.min(60, Math.max(16, width))
+      column.alignment = { vertical: 'top', wrapText: true }
+      if (columnFormats[index + 1]) column.numFmt = columnFormats[index + 1]
+    })
+    const header = sheet.getRow(1)
+    header.height = 32
+    header.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+    header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } }
   })
-  const header = sheet.getRow(1)
-  header.height = 32
-  header.font = { bold: true, color: { argb: 'FFFFFFFF' } }
-  header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } }
   return workbook.xlsx.writeBuffer()
 }
 

@@ -12,7 +12,7 @@
     "test:onboarding": "node --test tests/onboarding.test.js",
     "test:email": "node --test tests/absence-email.test.js tests/resend-email.test.js",
     "test:imports": "node --test tests/imported-absences.test.js",
-    "test:engagements": "node --test tests/engagements.test.js tests/engagements-ui.test.js",
+    "test:engagements": "node --test tests/engagements.test.js tests/engagements-ui.test.js tests/engagement-reports.test.js",
     "test:logos": "node --test tests/build-team-logos.test.js"
   },
   "dependencies": {

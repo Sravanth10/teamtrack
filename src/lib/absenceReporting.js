@@ -1,5 +1,26 @@
 import { validateLeaveDetails } from './leaves.js'
 
+export const canDeleteLeaveReport = (report, profile) => {
+  if (!profile || report.imported || !['supervisor', 'admin'].includes(profile.role)) return false
+  const subjectId = report.subjectId || report.user?.id
+  if (subjectId === profile.id) return true
+  return profile.role === 'supervisor' ? ['admin', 'member'].includes(report.user?.role) : report.user?.role === 'member'
+}
+
+export async function deleteLeaveReport(client, report) {
+  if (report.imported) throw new Error('Imported reports cannot be deleted with this action.')
+  const ids = [...new Set((report.taskIds || []).filter(Boolean))]
+  if (!ids.length || !report.subjectId) throw new Error('Refresh the leave list before deleting this report.')
+  let query = client.from('tasks').delete().eq('title', 'Leave').eq('created_by', report.subjectId).is('imported_absence_report_id', null)
+  // Modern reports share one ID across all days. Legacy cards retain the exact
+  // task IDs of their full, unfiltered group. Existing DELETE RLS remains authoritative.
+  query = report.reportId ? query.eq('leave_report_id', report.reportId) : query.in('id', ids)
+  const { data, error } = await query.select('id')
+  if (error) throw error
+  if (!data?.length) throw new Error('This report no longer exists or you do not have permission to delete it. Refresh the list.')
+  return data.length
+}
+
 export const validateAbsenceRange = (from, to) => {
   const parseDate = value => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null

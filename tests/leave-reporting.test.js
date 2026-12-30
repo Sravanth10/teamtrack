@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { after, before, test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
-import { formatLeaveDescription, getLeaveContacts, getLeaveReporterLabel, getLeaveReportData, groupLeaveTasks, parseLeaveDescription, validateLeaveDetails } from '../src/lib/leaves.js'
-import { fetchDashboardAbsences, submitDashboardAbsence, validateAbsenceRange } from '../src/lib/absenceReporting.js'
+import { formatLeaveDescription, getLeaveContacts, getLeaveReporterLabel, getLeaveReportData, groupLeaveTasks, filterLeaveReports, parseLeaveDescription, validateLeaveDetails } from '../src/lib/leaves.js'
+import { canDeleteLeaveReport, deleteLeaveReport, fetchDashboardAbsences, submitDashboardAbsence, validateAbsenceRange } from '../src/lib/absenceReporting.js'
 
 const id = value => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`
 const people = {
@@ -192,6 +192,54 @@ test('members cannot change or cancel another member’s leave through direct AP
     assert.equal((await db.query('DELETE FROM public.tasks WHERE id=$1 RETURNING id', [workspaceLeave.id])).rows.length, 0)
     assert.equal((await db.query('DELETE FROM public.tasks WHERE leave_report_id=$1 RETURNING id', [saved.id])).rows.length, 0)
   })
+})
+
+test('staff can delete full historical reports within existing role/Build Team scope and cannot delete privileged or unrelated reports', async () => {
+  const create = async (subject, lab = stellar) => (await asUser(people.supervisor, () => report(subject, lab, { from: '2020-01-06', to: '2020-01-08' }))).rows[0].id
+  const remove = async reportId => (await db.query('DELETE FROM public.tasks WHERE leave_report_id=$1 RETURNING id', [reportId])).rows.length
+  const memberReport = await create(people.member)
+  const adminReport = await create(people.otherAdmin)
+  const supervisorReport = await asUser(people.otherSupervisor, async () => (await report(people.otherSupervisor)).rows[0].id)
+  const outsideReport = await create(people.strideMember, stride)
+  await asUser(people.admin, async () => {
+    assert.equal(await remove(memberReport), 3)
+    assert.equal(await remove(adminReport), 0)
+    assert.equal(await remove(supervisorReport), 0)
+    assert.equal(await remove(outsideReport), 0)
+  })
+  const ownAdminReport = await asUser(people.admin, async () => (await report(people.admin)).rows[0].id)
+  await asUser(people.admin, async () => assert.equal(await remove(ownAdminReport), 3))
+  await asUser(people.supervisor, async () => {
+    assert.equal(await remove(adminReport), 3)
+    assert.equal(await remove(outsideReport), 3)
+    assert.equal(await remove(supervisorReport), 0)
+  })
+})
+
+test('delete payload protects imported/ordinary tasks, retains full IDs through date filters, and reports denied deletes', async () => {
+  const user = { id: people.member, role: 'member' }
+  const [group] = groupLeaveTasks([
+    { id: 'one', created_by: user.id, users: user, leave_report_id: 'report', created_at: '2026-12-31T12:00:00Z' },
+    { id: 'two', created_by: user.id, users: user, leave_report_id: 'report', created_at: '2027-01-01T12:00:00Z' }
+  ])
+  const [filtered] = filterLeaveReports([group], { view: 'monthly', financialYear: 2026, month: 11, personQuery: '', category: 'all' })
+  assert.equal(filtered.dates.length, 1); assert.deepEqual(filtered.taskIds, ['one', 'two'])
+  for (const role of ['admin', 'supervisor', 'member']) assert.equal(canDeleteLeaveReport(group, { id: 'viewer', role }), role !== 'member')
+  assert.equal(canDeleteLeaveReport({ ...group, user: { role: 'admin' } }, { id: 'viewer', role: 'admin' }), false)
+  assert.equal(canDeleteLeaveReport({ ...group, imported: true }, { id: 'viewer', role: 'supervisor' }), false)
+  let filters = [], selected = [{ id: 'one' }, { id: 'two' }]
+  const query = { delete() { return this }, eq(...args) { filters.push(['eq', ...args]); return this }, is(...args) { filters.push(['is', ...args]); return this }, in(...args) { filters.push(['in', ...args]); return this }, select() { return { data: selected } } }
+  const client = { from(table) { assert.equal(table, 'tasks'); return query } }
+  assert.equal(await deleteLeaveReport(client, filtered), 2)
+  assert(filters.some(filter => filter[1] === 'title' && filter[2] === 'Leave'))
+  assert(filters.some(filter => filter[1] === 'imported_absence_report_id' && filter[2] === null))
+  assert(filters.some(filter => filter[1] === 'leave_report_id' && filter[2] === 'report'))
+  filters = []
+  await deleteLeaveReport(client, { ...group, reportId: null })
+  assert.deepEqual(filters.find(filter => filter[0] === 'in'), ['in', 'id', ['one', 'two']])
+  selected = []
+  await assert.rejects(deleteLeaveReport(client, group), /no longer exists or you do not have permission/)
+  await assert.rejects(deleteLeaveReport(client, { ...group, imported: true }), /Imported reports/)
 })
 
 test('backend validates categories, contacts, required fields, and working dates', async () => {
